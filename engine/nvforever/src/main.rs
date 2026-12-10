@@ -2519,6 +2519,14 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     // stands in for winit's.
     #[cfg(target_os = "horizon")]
     app.add_plugins(bevy_horizon::HorizonPlugin);
+    // nvforever switch: who asks the app to stop, and with how many windows (block 1 stopped
+    // right after startup with no render backend and nothing in the log).
+    #[cfg(target_os = "horizon")]
+    app.add_systems(Last, |mut exits: MessageReader<AppExit>, windows: Query<(), With<bevy::window::Window>>, frames: Option<Res<bevy::diagnostic::FrameCount>>| {
+        for exit in exits.read() {
+            eprintln!("nvforever switch: AppExit {exit:?} in frame {}, {} windows open", frames.map_or(0, |f| f.0), windows.iter().count());
+        }
+    });
     app.insert_resource(pre_window)
     .add_plugins((window_icon::WindowIconPlugin, window_mode::WindowModePlugin, keep_awake::KeepAwakePlugin, hdr::HdrPlugin, photo_lights::PhotoLightsPlugin))
     .add_plugins(nvf_play::audio_out::AudioOutPlugin)
@@ -3252,6 +3260,8 @@ fn run_with_args(line: Vec<String>) -> AppExit {
         benchmark::install(&mut app, job, launched);
     }
     let exit = app.run();
+    #[cfg(target_os = "horizon")]
+    eprintln!("nvforever switch: app.run returned {exit:?}");
     // The device-polling thread ended and waited for before anything else (gpu_poll.rs, #1825):
     // on Linux a thread still polling while `main` returns faults inside the GPU driver's
     // destructors, and Streamline's shutdown below wants no Vulkan call in parallel.
