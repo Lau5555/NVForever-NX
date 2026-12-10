@@ -1,0 +1,9 @@
+[package]
+name = "nvf_switch_render"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "nvforever switch: NVForever's own deko3d renderer on the Switch (block 2: open, clear and present)"
+publish = false
+
+[dependencies]

@@ -135,6 +135,8 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 ] }
 # The Switch's window, input, frame loop and deko3d device (M3).
 bevy_horizon = { path = "../../../bevy-horizon/crates/bevy_horizon", default-features = false, features = ["bevy_0_20", "render_0_20", "raw_vulkan_init", "deko3d", "small_block_cache"] }
+# nvforever switch: its own deko3d renderer (block 2 on: open, clear, present).
+nvf_switch_render = { path = "../../../bevy-horizon/crates/nvf_switch_render" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "horizon")))'.dependencies]
 # Opt-in allocator behind `crash::SaysWhenEmpty`, only with the feature `mimalloc` (#5244;

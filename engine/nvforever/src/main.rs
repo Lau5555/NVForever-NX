@@ -1471,6 +1471,67 @@ fn salida_switch(line: &str) {
     }
 }
 
+/// nvforever switch, block 2: what the presenting system keeps between frames.
+#[cfg(target_os = "horizon")]
+#[derive(Default)]
+struct SwitchPresent {
+    presenter: Option<nvf_switch_render::Presenter>,
+    failed: bool,
+    frames: u64,
+    spent: std::time::Duration,
+    worst: std::time::Duration,
+}
+
+/// nvforever switch, block 2: opens deko3d on the first frame, then clears to a color that goes
+/// round once every 10 s and presents. Every 600 frames, the mean and worst time of a present to
+/// salida.txt and the log.
+#[cfg(target_os = "horizon")]
+fn switch_present(mut state: Local<SwitchPresent>) {
+    if state.failed {
+        return;
+    }
+    if state.presenter.is_none() {
+        match nvf_switch_render::Presenter::open() {
+            Ok(p) => {
+                let line = format!("nvforever switch: deko3d abierto, swapchain de {}x{}, 2 imágenes", p.width, p.height);
+                bevy::log::info!("{line}");
+                salida_switch(&line);
+                state.presenter = Some(p);
+            }
+            Err(e) => {
+                let line = format!("nvforever switch: no se pudo abrir deko3d: {e}");
+                bevy::log::error!("{line}");
+                salida_switch(&line);
+                state.failed = true;
+                return;
+            }
+        }
+    }
+    let t = (state.frames % 600) as f32 / 600.0 * std::f32::consts::TAU;
+    let (r, g, b) = (0.5 + 0.4 * t.cos(), 0.5 + 0.4 * (t + 2.1).cos(), 0.5 + 0.4 * (t + 4.2).cos());
+    let start = std::time::Instant::now();
+    let slot = state.presenter.as_mut().and_then(|p| p.frame(r, g, b));
+    let took = start.elapsed();
+    if slot.is_none() && state.frames == 0 {
+        salida_switch("nvforever switch: el primer present falló (sin imagen de la swapchain)");
+    }
+    state.frames += 1;
+    state.spent += took;
+    state.worst = state.worst.max(took);
+    if state.frames % 600 == 0 {
+        let line = format!(
+            "nvforever switch: present: {} frames, {:.2} ms de media y {:.2} ms el peor en los últimos 600",
+            state.frames,
+            state.spent.as_secs_f64() * 1e3 / 600.0,
+            state.worst.as_secs_f64() * 1e3
+        );
+        bevy::log::info!("{line}");
+        salida_switch(&line);
+        state.spent = std::time::Duration::ZERO;
+        state.worst = std::time::Duration::ZERO;
+    }
+}
+
 /// nvforever switch, headless: each failing system once to the log and salida.txt, then skipped.
 #[cfg(target_os = "horizon")]
 fn headless_error_handler(error: bevy::ecs::error::BevyError, ctx: bevy::ecs::error::ErrorContext) {
@@ -2570,6 +2631,12 @@ fn run_with_args(line: Vec<String>) -> AppExit {
             salida_switch(&line);
         }
     });
+    // nvforever switch, block 2: with no render backend, our own deko3d renderer opens on the
+    // first frame and clears and presents once a frame (NVF_SWITCH_PRESENT=0 turns it off).
+    #[cfg(target_os = "horizon")]
+    if std::env::var("NVF_SWITCH_HEADLESS").as_deref() == Ok("1") && std::env::var("NVF_SWITCH_PRESENT").as_deref() != Ok("0") {
+        app.add_systems(Last, switch_present);
+    }
     // nvforever switch: a heartbeat in salida.txt (frames 0..10, then every 60), and a mark
     // after Startup, to see how far the headless run gets before the process ends.
     #[cfg(target_os = "horizon")]

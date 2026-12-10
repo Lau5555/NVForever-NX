@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/bevy_horizon",
     "crates/wgpu_deko3d",
+    "crates/nvf_switch_render",
     "examples/breakout",
     "examples/hello_switch",
     "examples/render_check",
