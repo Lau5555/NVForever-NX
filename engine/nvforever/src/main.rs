@@ -1461,6 +1461,16 @@ fn switch_dir() -> String {
         .unwrap_or_else(|| SWITCH_DIR_DEFAULT.to_string())
 }
 
+/// nvforever switch: appends one line to `<SWITCH_DIR>/salida.txt` (the folder already exists on the SD).
+#[cfg(target_os = "horizon")]
+fn salida_switch(line: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(format!("{}/salida.txt", switch_dir())) {
+        let _ = writeln!(f, "{line}");
+        let _ = f.sync_all();
+    }
+}
+
 /// Start the engine on the Switch: the log in the NRO's folder, the home beside it, and the
 /// command line from `args.txt` there (one argument a line, `#` comments), or else only the
 /// game's Data folder (the one the nv-rs port reads, `sdmc:/switch/fnv-game-link/Data`).
@@ -1500,7 +1510,10 @@ pub fn run_horizon() -> AppExit {
         }
     }
     eprintln!("switch: arguments {:?}, home {:?}", &args[1..], std::env::var("NVFOREVER_HOME"));
-    run_with_args(args)
+    salida_switch("nvforever switch: arranca run_with_args");
+    let exit = run_with_args(args);
+    salida_switch(&format!("nvforever switch: run_with_args devolvió {exit:?}"));
+    exit
 }
 
 /// Start the engine from the desktop command line.
@@ -2524,9 +2537,21 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     #[cfg(target_os = "horizon")]
     app.add_systems(Last, |mut exits: MessageReader<AppExit>, windows: Query<(), With<bevy::window::Window>>, frames: Option<Res<bevy::diagnostic::FrameCount>>| {
         for exit in exits.read() {
-            eprintln!("nvforever switch: AppExit {exit:?} in frame {}, {} windows open", frames.as_ref().map_or(0, |f| f.0), windows.iter().count());
+            let line = format!("nvforever switch: AppExit {exit:?} in frame {}, {} windows open", frames.as_ref().map_or(0, |f| f.0), windows.iter().count());
+            bevy::log::warn!("{line}");
+            salida_switch(&line);
         }
     });
+    // nvforever switch: a heartbeat in salida.txt (frames 0..10, then every 60), and a mark
+    // after Startup, to see how far the headless run gets before the process ends.
+    #[cfg(target_os = "horizon")]
+    app.add_systems(PostStartup, || salida_switch("nvforever switch: Startup terminado"))
+        .add_systems(First, |mut n: Local<u64>| {
+            if *n < 10 || *n % 60 == 0 {
+                salida_switch(&format!("nvforever switch: frame {}", *n));
+            }
+            *n += 1;
+        });
     app.insert_resource(pre_window)
     .add_plugins((window_icon::WindowIconPlugin, window_mode::WindowModePlugin, keep_awake::KeepAwakePlugin, hdr::HdrPlugin, photo_lights::PhotoLightsPlugin))
     .add_plugins(nvf_play::audio_out::AudioOutPlugin)
@@ -3261,7 +3286,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     }
     let exit = app.run();
     #[cfg(target_os = "horizon")]
-    eprintln!("nvforever switch: app.run returned {exit:?}");
+    salida_switch(&format!("nvforever switch: app.run returned {exit:?}"));
     // The device-polling thread ended and waited for before anything else (gpu_poll.rs, #1825):
     // on Linux a thread still polling while `main` returns faults inside the GPU driver's
     // destructors, and Streamline's shutdown below wants no Vulkan call in parallel.
