@@ -34,7 +34,7 @@ Spanish:
 
 | Block | What | Status |
 |---|---|---|
-| 1 | **Simulation only** (`NVF_SWITCH_HEADLESS=1`): the `RenderPlugin` starts with no backend, to measure what a frame costs without drawing | 🔴 in progress: the process ends about 80 s after launch (see below) |
+| 1 | **Simulation only** (`NVF_SWITCH_HEADLESS=1`): the `RenderPlugin` starts with no backend, to measure what a frame costs without drawing | ✅ **29.5 ms of work per frame** with the save loaded (about 34 FPS); details in `PLAN.md` |
 | 2 | **Present**: open deko3d and a swapchain, clear to a color each frame | ⛔ |
 | 3 | **Static world, one texture**: meshes + transforms + base texture, one fixed shader, the game's camera | ⛔ |
 | 4 | **Per-cell batches**: a cell's static geometry merged per texture and alpha mode | ⛔ |
@@ -222,6 +222,35 @@ is a forwarder made with sphaira: Homebrew, X on the entry, «Install Forwarder�
 **Address Space 39-bit** and left the other options at their defaults (3 CPU cores). Holding R on
 a game also works.
 
+## Block 1 result: the simulation alone (2026-12-10)
+
+- **29.5 ms of work per frame** with the save loaded and the world running (about 34 FPS),
+  steady for 5 minutes. There are spikes of 230–260 ms roughly once a minute.
+- **Only about 3 ms of that is in named spans:**
+
+  | Span | ms per frame |
+  |---|---|
+  | `phys::tick` | 0.98 |
+  | `phys::player_move` | 0.49 |
+  | `phys::world_step` | 0.33 |
+  | `ai::think` | 0.30 |
+
+  The other ~26 ms are Bevy's scheduler, the ECS and `malloc`.
+- **Startup is far faster without drawing:**
+
+  | Reader | Main port | This build, no render |
+  |---|---|---|
+  | `GameData::build` | 475 s | **80 s** |
+  | radio | 68 s | 2.0 s |
+  | physics index | 83 s | 2.6 s |
+  | music | 41 s | 2.1 s |
+
+  In the main port these readers compete for the CPU with shader compiles and 300 ms frames. So
+  cooking the game data on the PC (`game.snap`) would save about 80 s, not 475.
+- **What it means:** the simulation fits in 33 ms, so the plan goes on to block 2. The margin is
+  small: to reach 30 FPS with drawing, the renderer has to run on its own thread, or those ~26 ms
+  have to come down.
+
 ## Logs and diagnostics
 
 | File | What |
@@ -250,10 +279,10 @@ a game also works.
 
 ## Known issues
 
-- **Block 1 ends early.** About 80 s after launch, right after
-  `memory budget: … no render device`, `main` returns and the app goes back to HOME. There is no
-  panic, no error and no `AppExit` in the log. Commit `f7ac87552` adds the `salida.txt` heartbeat
-  to find where it stops.
+- **Without a render world, one startup system fails** (fixed for this build). Bevy only inserts
+  `GlobalClusterSettings` when there is a render world, and NVForever's error handler treated the
+  missing resource as fatal. The app ended about 80 s after launch, with nothing in the log. With
+  `NVF_SWITCH_HEADLESS=1`, failing systems are now logged once each and skipped (`44f50cf94`).
 - With `NVF_SWITCH_HEADLESS=1` the screen stays black even while the simulation runs. That is
   expected.
 - Bevy logs `Sub app did not exist when trying to add extract_resource for ClearColor`. This is
@@ -281,8 +310,9 @@ simulación de NVForever queda igual, sobre el ECS de Bevy. El dibujo pasa de Be
 En el port principal la CPU es el cuello de botella: unos 320–360 ms por frame contra 16,7 ms de
 GPU, y el allocator de newlib es lo más caro.
 
-Todavía no dibuja nada. El bloque 1 (`NVF_SWITCH_HEADLESS=1`, la simulación sola) termina a los
-~80 s sin error, y se está investigando con `salida.txt`. El plan completo está en
+Todavía no dibuja nada. El bloque 1 (`NVF_SWITCH_HEADLESS=1`, la simulación sola) dio **29,5 ms
+por frame** con la partida cargada (unos 34 FPS). Sin render, el arranque también es mucho más
+rápido: los datos del juego tardan 80 s en vez de 475. El plan completo está en
 [`PLAN.md`](PLAN.md).
 
 Hay tres builds en la consola, cada uno con su rama, su carpeta y su ícono:
@@ -296,7 +326,7 @@ C: renderer propio, D: New Vitas en la Switch) está arriba, en «Map of the opt
 
 **Lo que se toma de New Vitas** (sección «What New Vitas does about the same problems»):
 - **Los datos del juego cocinados en la PC** (`game.snap`). En el port principal, armarlos tarda
-  475 s; New Vitas lee lo mismo en 14 s. Es lo de más impacto, y el plan para traerlo está ahí.
+  475 s; sin render, 80 s; New Vitas lee lo mismo en 14 s. El plan para traerlo está ahí.
 - **Los hilos fijos a núcleos**, con el principal solo en el núcleo 0.
 - **Los lotes por celda.**
 - **Un solo shader**, con y sin `discard`.

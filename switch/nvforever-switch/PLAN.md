@@ -41,3 +41,49 @@ principal mientras no haya mundo de render (nadie las extrae).
 6. **HUD**, después **menús y Pip-Boy** (los nodos de `bevy_ui` como quads).
 7. **Luz del sol y niebla**, **sombras**, **agua**, **cielo**.
 8. **Hilo de dibujo** con un frame de desfase.
+
+## Bitácora
+
+### Bloque 1 — la simulación sola (10/12, NRO `44f50cf9`)
+
+- **Primeras corridas** (`6f90d52e`, `9e484a52`, `f7ac8755`): la app terminaba a los ~80 s sin
+  pánico, sin `AppExit` y sin que `app.run` volviera. `salida.txt` cortaba en «arranca
+  run_with_args»: se caía en `Startup`.
+- **Causa:** un sistema de `Startup` de `main.rs` (el que pasa la agrupación de luces a la CPU) pide
+  `ResMut<GlobalClusterSettings>`, y `bevy_pbr` sólo inserta ese recurso cuando hay mundo de
+  render. El manejador de errores de NVForever lo trata como fatal.
+- **Arreglo** (`44f50cf9`): con `NVF_SWITCH_HEADLESS=1`, el manejador anota cada sistema que falla,
+  una vez cada uno, en el log y en `salida.txt`, y lo saltea. Fue el **único** sistema que dependía
+  del render.
+- **Corrida** (`corridas/switch-b1e-1210-1605/`): 486 s vivo, 13.920 frames, cerrado a mano. La
+  partida `autosave` se restauró: 226 referencias cambiadas, 369 misiones y 319 instancias de
+  script.
+- **Costo del frame con la partida cargada:** **29,5 ms de trabajo por frame** en promedio (unos
+  34 FPS), estable de 19:10 a 19:15, con picos de 230–260 ms cada 60 s más o menos. Los spans con
+  nombre suman sólo unos 3 ms:
+
+  | Span | ms por frame |
+  |---|---|
+  | `phys::tick` | 0,98 |
+  | `phys::player_move` | 0,49 |
+  | `phys::world_step` | 0,33 |
+  | `ai::think` | 0,30 |
+  | `phys::rapier_step` | 0,25 |
+
+  Los otros ~26 ms son del planificador de Bevy, del ECS y de malloc. Ningún span los cubre.
+- **El arranque sin render es mucho más rápido** que el del port principal (corrida
+  `sincache-494ef240-1210-1303`):
+
+  | Lector | Con render | Sin render |
+  |---|---|---|
+  | `GameData::build` | 475 s | **80 s** |
+  | radio | 68 s | 2,0 s |
+  | índice de física | 83 s | 2,6 s |
+  | música | 41 s | 2,1 s |
+
+  Los lectores no son lentos de por sí: en el port principal compiten por la CPU con la compilación
+  de shaders (hasta 259 s cada uno) y con frames de 300 ms. Cocinar los datos del juego en la PC
+  (`game.snap`, idea de New Vitas) ahorraría unos 80 s, no 475.
+- **Lectura:** la simulación sola entra en 33 ms (29,5), así que el plan sigue con el bloque 2. El
+  margen es poco: para 30 FPS con dibujo, el render tiene que ir en otro hilo (bloque 8) o hay que
+  bajar esos ~26 ms sin nombre.
