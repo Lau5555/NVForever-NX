@@ -7,7 +7,7 @@ name: switch
 
 on:
   push:
-    branches: [switch-deko3d]
+    branches: [switch-deko3d, nvforever-b]
   workflow_dispatch:
 
 permissions:
@@ -104,7 +104,7 @@ jobs:
                 --target /proj/bevy-horizon/aarch64-nintendo-horizon.json $CFG \
                 -p nvforever --bin nvforever
               OUT=target/aarch64-nintendo-horizon/release
-              nacptool --create "NVForever (deko3d)" "NVForever + bevy-horizon" "0.9.0-switch" "$OUT/nvforever.nacp"
+              nacptool --create "nvforever B" "NVForever + bevy-horizon" "0.9.0-switch" "$OUT/nvforever.nacp"
               elf2nro "$OUT/nvforever" "$OUT/nvforever.nro" --nacp="$OUT/nvforever.nacp" --icon=/proj/NVForever/switch/icon.jpg
               ls -la "$OUT/nvforever.nro"'
           echo "Peak memory in use (RAM + swap): $(cat /tmp/mem-peak-mib 2>/dev/null) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
