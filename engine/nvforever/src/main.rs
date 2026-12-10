@@ -1471,6 +1471,22 @@ fn salida_switch(line: &str) {
     }
 }
 
+/// nvforever switch, headless: each failing system once to the log and salida.txt, then skipped.
+#[cfg(target_os = "horizon")]
+fn headless_error_handler(error: bevy::ecs::error::BevyError, ctx: bevy::ecs::error::ErrorContext) {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let key = format!("{} {}", ctx.kind(), ctx.name());
+    let Ok(mut seen) = SEEN.lock() else { return };
+    if seen.iter().any(|k| *k == key) || seen.len() >= 200 {
+        return;
+    }
+    seen.push(key.clone());
+    let message = error.to_string();
+    let line = format!("nvforever switch: sin render se saltea {key}: {}", message.lines().next().unwrap_or(""));
+    bevy::log::warn!("{line}");
+    salida_switch(&line);
+}
+
 /// Start the engine on the Switch: the log in the NRO's folder, the home beside it, and the
 /// command line from `args.txt` there (one argument a line, `#` comments), or else only the
 /// game's Data folder (the one the nv-rs port reads, `sdmc:/switch/fnv-game-link/Data`).
@@ -2327,7 +2343,19 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     }
     let mut app = App::new();
     // A command for an entity that is gone is logged, not fatal (stray_commands.rs).
-    app.set_error_handler(stray_commands::handler);
+    // nvforever switch, headless: systems that need the render world's resources (with no
+    // backend there is none) are logged once each to salida.txt and skipped, not fatal.
+    // Bevy takes one handler per App, so it is this one or stray_commands'.
+    #[cfg(target_os = "horizon")]
+    let headless = std::env::var("NVF_SWITCH_HEADLESS").as_deref() == Ok("1");
+    #[cfg(not(target_os = "horizon"))]
+    let headless = false;
+    if headless {
+        #[cfg(target_os = "horizon")]
+        app.set_error_handler(headless_error_handler);
+    } else {
+        app.set_error_handler(stray_commands::handler);
+    }
     #[cfg(target_os = "android")]
     {
         app.insert_resource(bevy::winit::WinitSettings::mobile());
