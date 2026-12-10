@@ -1425,6 +1425,16 @@ fn target_render_plugin(benchmarking: bool) -> bevy::render::RenderPlugin {
     #[cfg(target_os = "horizon")]
     {
         let _ = benchmarking;
+        // nvforever switch, block 1: `NVF_SWITCH_HEADLESS=1` (entorno.txt) starts Bevy's renderer
+        // without a backend, so no render world, no GPU and no shaders: the game's simulation alone,
+        // to measure what a frame costs without drawing (the floor any renderer of ours starts on).
+        if std::env::var("NVF_SWITCH_HEADLESS").as_deref() == Ok("1") {
+            tracing::info!("nvforever switch: NVF_SWITCH_HEADLESS=1, the renderer starts without a backend (nothing is drawn)");
+            return bevy::render::RenderPlugin {
+                render_creation: bevy::render::settings::WgpuSettings { backends: None, ..default() }.into(),
+                ..default()
+            };
+        }
         bevy::render::RenderPlugin { render_creation: bevy_horizon::deko3d::render_creation(), ..default() }
     }
     #[cfg(not(target_os = "horizon"))]
