@@ -1429,7 +1429,7 @@ fn target_render_plugin(benchmarking: bool) -> bevy::render::RenderPlugin {
         // without a backend, so no render world, no GPU and no shaders: the game's simulation alone,
         // to measure what a frame costs without drawing (the floor any renderer of ours starts on).
         if std::env::var("NVF_SWITCH_HEADLESS").as_deref() == Ok("1") {
-            tracing::info!("nvforever switch: NVF_SWITCH_HEADLESS=1, the renderer starts without a backend (nothing is drawn)");
+            bevy::log::info!("nvforever switch: NVF_SWITCH_HEADLESS=1, the renderer starts without a backend (nothing is drawn)");
             return bevy::render::RenderPlugin {
                 render_creation: bevy::render::settings::WgpuSettings { backends: None, ..default() }.into(),
                 ..default()
