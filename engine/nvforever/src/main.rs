@@ -2524,7 +2524,7 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     #[cfg(target_os = "horizon")]
     app.add_systems(Last, |mut exits: MessageReader<AppExit>, windows: Query<(), With<bevy::window::Window>>, frames: Option<Res<bevy::diagnostic::FrameCount>>| {
         for exit in exits.read() {
-            eprintln!("nvforever switch: AppExit {exit:?} in frame {}, {} windows open", frames.map_or(0, |f| f.0), windows.iter().count());
+            eprintln!("nvforever switch: AppExit {exit:?} in frame {}, {} windows open", frames.as_ref().map_or(0, |f| f.0), windows.iter().count());
         }
     });
     app.insert_resource(pre_window)
