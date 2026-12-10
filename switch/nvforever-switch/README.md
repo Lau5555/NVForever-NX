@@ -41,6 +41,79 @@ Spanish:
 | 5 | Actors (skinning), terrain, trees and grass | ⛔ |
 | 6+ | Water, sky, glow, UI (`bevy_ui`, egui) | ⛔ |
 
+## The builds
+
+Three NROs of NVForever are tested on the same console. Each one has its own branch, SD folder and
+HOME icon, so none of them touches the others' saves or settings.
+
+| Build (HOME title) | Branch | SD folder | What it is | Option in the map |
+|---|---|---|---|---|
+| **NVForever (deko3d)** | `switch-deko3d` | `sdmc:/switch/nvforever-dk3d/` | The main port: NVForever's simulation and Bevy's full renderer, through wgpu and the `wgpu_deko3d` backend. It reaches the main menu and the world at about 3–4 FPS. | A |
+| **nvforever B** | `nvforever-b` | `sdmc:/switch/nvforever-b/` | `switch-deko3d` plus three community pull requests (#2, #5 and #6, by 5omeOtherGuy), merged to test them on the console before they go to the main port. | A, with fixes under test |
+| **nvforever switch** | `nvforever-switch` | `sdmc:/switch/nvforever-switch/` | This one: the same simulation with its own deko3d renderer instead of Bevy's. Experimental: it doesn't draw anything yet. | C |
+
+The three read the same game data from `sdmc:/switch/fnv-game-link/Data`, and each takes its
+folder from the NRO's path.
+
+## Map of the options for NVForever on the Switch
+
+From the most conservative to the most radical:
+
+```
+                        NVForever on the Switch
+                                │
+          ┌─────────────────────┼──────────────────────┬──────────────────────┐
+          A                     B                      C                      D
+   Full Bevy               Bevy + own             Bevy without its       New Vitas
+   (today's port,          shortcuts in the       renderer + own         ported to the
+    optimized)             renderer               deko3d renderer        Switch (another engine)
+          │                     │                      │                      │
+   NVForever sim           NVForever sim          NVForever sim          New Vitas' own sim
+   Bevy/wgpu render        Bevy/wgpu render       new renderer           (on NVForever)
+   → deko3d                + own pass for static  (deko3d directly)      vitaGL render
+                           meshes merged per cell                        → mesa GL
+                                                                         → deko3d later
+```
+
+| | A. Optimize today's port | B. Bevy + shortcuts | C. Own renderer | D. New Vitas on the Switch |
+|---|---|---|---|---|
+| **What changes** | Allocator, shaders, settings, shadows | One pass of our own for static geometry; the rest stays in Bevy | All of Bevy's renderer comes out (231 files) | Render backend and `sys.rs` |
+| **Effort** | Low, days | Medium, weeks | High, months | Medium, weeks |
+| **Risk** | Low | Medium | High: a long time without a complete picture | Medium: depends on what it's missing |
+| **FPS ceiling** | ~10–15 | ~20–30 | 30+ | 30+ |
+| **Visual quality** | NVForever's | NVForever's | Starts low and goes up step by step | The Vita's, to improve |
+| **Simulation** | Full NVForever | Full NVForever | Full NVForever | New Vitas' |
+| **Following upstream** | Easy | Easy | Hard | Follow New Vitas instead |
+
+The ceilings are estimates. Only A has been measured: 3–6 FPS in the world. Today the bottleneck
+is Bevy's per-object CPU work and shaders compiled on the console.
+
+**A step shared by all of them:** measure the simulation alone, drawing nothing. That is block 1
+of this build. It is cheap, and if it costs more than 33 ms per frame, no renderer can reach
+30 FPS until the simulation itself gets faster.
+
+**How they can follow one another:**
+
+```
+today ──► A (ongoing) ──► measure the simulation alone (block 1 here)
+                                        │
+                     ┌──────────────────┴─────────────────┐
+              simulation < 20 ms                    simulation > 30 ms
+                     │                                    │
+              B (own static pass)                   optimize the simulation
+                     │                              (or D, which is already light)
+        does it reach 25–30 FPS?
+           │           │
+          yes          no ──► C (own renderer, with what B taught)
+           │
+        stay with B
+
+   in parallel, without blocking anything: D as a prototype (how fast is the Switch with a light engine?)
+```
+
+**nvforever switch** starts on C so that it can be measured directly. Its blocks 3 and 4 (static
+world and per-cell batches) are also what B needs, so the work carries over whichever way it goes.
+
 ## What changes compared with `switch-deko3d`
 
 The commits on top of `switch-deko3d` (`git log fork/switch-deko3d..nvforever-switch`):
@@ -166,3 +239,12 @@ GPU, y el allocator de newlib es lo más caro.
 Todavía no dibuja nada. El bloque 1 (`NVF_SWITCH_HEADLESS=1`, la simulación sola) termina a los
 ~80 s sin error, y se está investigando con `salida.txt`. El plan completo está en
 [`PLAN.md`](PLAN.md).
+
+Hay tres builds en la consola, cada uno con su rama, su carpeta y su ícono:
+- **NVForever (deko3d)**, rama `switch-deko3d`: el port principal, con el render de Bevy (opción A).
+- **nvforever B**, rama `nvforever-b`: el principal más los PR #2, #5 y #6 de la comunidad, en
+  prueba.
+- **nvforever switch**, rama `nvforever-switch`: este, con renderer propio (opción C).
+
+El mapa de opciones (A: optimizar lo de hoy, B: Bevy con un pase propio para lo estático,
+C: renderer propio, D: New Vitas en la Switch) está arriba, en «Map of the options».
