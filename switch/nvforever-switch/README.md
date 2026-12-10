@@ -114,6 +114,51 @@ today ──► A (ongoing) ──► measure the simulation alone (block 1 here
 **nvforever switch** starts on C so that it can be measured directly. Its blocks 3 and 4 (static
 world and per-cell batches) are also what B needs, so the work carries over whichever way it goes.
 
+## What New Vitas does about the same problems
+
+[New Vitas](https://github.com/elpepi21/NVForever) (branch `newvitas-source`, read at `2346199f`) is
+NVForever on the PS Vita. It doesn't use Bevy. It takes NVForever's game logic (`fnv-game`,
+`fnv-sim`, `fnv-script`, `fnv-ai`) and format readers, and puts its own engine and renderer around
+them. These are its answers to the problems we measured on the Switch:
+
+| Our problem (measured) | What New Vitas does | Where | For us |
+|---|---|---|---|
+| **Minutes of startup**: `GameData::build` takes **475 s**, 315 s of it reading records, on its own thread while the game runs | Builds `FormStore`, `RefTable` and `GameData` on the PC and writes them to one file, `cooked/game.snap`. The console reads it in **14 s**, on a thread pinned to its own core, after boot. Sharing a core, it took 45 s instead of 13.5. | `src/gamelayer.rs`, cooker steps `logic` and `gamesnap` | **Yes, the biggest win.** See the plan below. |
+| **CPU time of the simulation** | Runs `fnv_game::Game` directly, one step per frame: **2.6 ms on the Vita**, a slower CPU than the Switch's | `src/gamelayer.rs` | The game logic itself is cheap; what costs is everything Bevy does around it. This supports options C and D. |
+| **Main thread mostly waiting** (`parking::park` 51 %, locks 13 %, joins 11 %) | One rayon worker pinned per core 1..3. The main thread stays alone on core 0, with the simulation and draw submission. | `src/jobs.rs`, `src/cpu.rs` | Yes: pin Bevy's threads to cores. NoXblivion found the same thing. |
+| **924 mesh entities a frame** | Cooked cells: static geometry merged per texture, alpha mode and size tier. A worker reads a cell; the main thread uploads it under a per-frame time budget. Culled per batch. | `crates/nvv-render/src/cooked.rs` | Yes: block 4 here, and the basis of option B. |
+| **Shaders compiled on the console** (up to 259 s each) | One shader in two variants, with and without `discard`. Opaque parts never use the one that can discard, because it turns off the GPU's hidden-surface removal. | `crates/nvv-render/src/lib.rs` | Yes, for this build's renderer (block 3). |
+| **Slow textures** (`texture::read` 4.2 s in one hitch) | DXT with the whole mip chain in one allocation, already in the GPU's block order | `crates/nvv-render/src/gxm_tex.rs` | Yes: on deko3d, upload them already in the GPU's block-linear layout. |
+| **newlib's `malloc`/`free`** | Not replaced; assets go to an arena of their own | `src/mem.rs` | Doesn't solve our allocator problem. |
+
+The other startup readers run in parallel on the Bevy side, and a snapshot of the game data would
+not cover them:
+
+| Reader | Time |
+|---|---|
+| radio | 68 s |
+| physics index | 83 s |
+| music | 41 s |
+| sound effects | 41 s |
+
+### Plan: the game data cooked on the PC
+
+The serializer is in the `newvitas-engine` branch of elpepi21/NVForever, New Vitas' own copy of
+NVForever. Both projects are GPL-3, so the code can come over with credit. Steps:
+
+1. Bring over the crates `fnv-snap` and `fnv-snap-derive`.
+2. Add `#[derive(Snap)]` to about **180 types** in `fnv-sim`, `fnv-game`, `fnv-script`, `fnv-esm`,
+   `fnv-ui` and others. Their NVForever copy is from a different date than ours (`5534c880`), and
+   the format is tied to the exact build of the types. So the derives are applied by hand to our
+   types, not by copying whole files.
+3. Add an `fnvtool` command on the PC that builds the three structures and writes `game.snap`. The
+   file is made from the game's data: it goes straight to the SD and never to a repository.
+4. In `nvf-play/src/script.rs`: when `game.snap` exists, read it instead of building, on a thread
+   pinned to its own core.
+
+It is a block of its own on `switch-deko3d`, the main port, where it can be measured against the
+475 s. The other two builds inherit it from there.
+
 ## What changes compared with `switch-deko3d`
 
 The commits on top of `switch-deko3d` (`git log fork/switch-deko3d..nvforever-switch`):
@@ -248,3 +293,14 @@ Hay tres builds en la consola, cada uno con su rama, su carpeta y su ícono:
 
 El mapa de opciones (A: optimizar lo de hoy, B: Bevy con un pase propio para lo estático,
 C: renderer propio, D: New Vitas en la Switch) está arriba, en «Map of the options».
+
+**Lo que se toma de New Vitas** (sección «What New Vitas does about the same problems»):
+- **Los datos del juego cocinados en la PC** (`game.snap`). En el port principal, armarlos tarda
+  475 s; New Vitas lee lo mismo en 14 s. Es lo de más impacto, y el plan para traerlo está ahí.
+- **Los hilos fijos a núcleos**, con el principal solo en el núcleo 0.
+- **Los lotes por celda.**
+- **Un solo shader**, con y sin `discard`.
+- **Las texturas ya en el formato de la GPU.**
+
+Su lógica del juego sin Bevy corre en 2,6 ms por frame en la Vita: lo caro es lo que Bevy hace
+encima.
