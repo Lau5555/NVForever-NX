@@ -11,6 +11,10 @@ It does not use NVK/Vulkan.
 loading and 2–4 FPS afterwards.** I'm sharing everything I have so people who know Bevy, wgpu or
 Switch homebrew can help. The "Where help is wanted" section has the details.
 
+> **Experimental build: [nvforever switch](nvforever-switch/README.md)** (branch
+> `nvforever-switch`, SD folder `sdmc:/switch/nvforever-switch/`). It keeps the same simulation
+> but swaps Bevy's renderer for its own deko3d one. It doesn't draw anything yet.
+
 > No game data is included and none is needed to read the code. To run it you need your own
 > legal copy of Fallout: New Vegas. The engine reads it from `sdmc:/switch/fnv-game-link/Data`.
 
