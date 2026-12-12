@@ -7,7 +7,7 @@ name: switch
 
 on:
   push:
-    branches: [switch-deko3d]
+    branches: [switch-deko3d, switch-region-nightly]
   workflow_dispatch:
 
 permissions:
