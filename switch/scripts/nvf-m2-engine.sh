@@ -8,6 +8,9 @@ podman run --rm --log-driver=none \
   -e BEVY_HORIZON_UAM_LIB=/proj/bevy-horizon/deko3d/lib \
   -v bh-cargo-registry:/usr/local/cargo/registry \
   -v "${NVF_ROOT:-$HOME/fnv/nvforever-switch-dk3d}:/proj:z" \
+  # El bevy-horizon del repo es el de la base region (region.c, cached_malloc): montarlo
+  # encima del fork viejo para que la PC compile lo mismo que el CI.
+  -v "$PWD/NVForever/switch/bevy-horizon:/proj/bevy-horizon:z" \
   -v "$PWD/NVForever/engine/horizon/Cargo.lock:/proj/NVForever/engine/Cargo.lock:ro" \
   -w /proj/NVForever/engine \
   bevy-horizon-toolchain:local sh -lc '
